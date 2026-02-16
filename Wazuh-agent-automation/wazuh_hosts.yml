@@ -1,0 +1,15 @@
+---
+# Ansible Inventory - Used for fetching remote server for Wazuh Agent Installation
+
+all:
+  children:
+    group1:
+      children:
+        group1_ubuntu:
+          hosts:
+          x.y.a.b:  # add required comments
+    group2:
+      children:
+        group2_centos:
+          hosts:
+            A.B.C.D:  # DC RHEl version 8 and earlier
