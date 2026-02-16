@@ -1,0 +1,128 @@
+---
+
+- name: Check OS distribution and depending upon the distribution and version, install Wazuh agent
+  hosts: "{{ HOSTS | default('all') }}"
+  gather_facts: yes
+  become: yes
+  ignore_unreachable: yes
+  vars:
+    ansible_become_pass: "{{ ansible_ssh_pass }}"
+    ansible_python_interpreter: /usr/libexec/platform-python
+  serial: 1
+  tasks:
+    - name: Checking if the server has CentOS/AlmaLinux/Rocky distribution
+      debug:
+        msg: "Server is {{ ansible_distribution }} {{ ansible_distribution_version }} (RHEL-based)"
+      when: ansible_distribution in ["CentOS", "AlmaLinux", "Rocky", "RedHat"]
+      ignore_errors: yes
+
+    - name: Import Wazuh GPG key (RHEL-based)
+      rpm_key:
+        key: https://packages.wazuh.com/key/GPG-KEY-WAZUH
+        state: present
+      when: ansible_distribution in ["CentOS", "AlmaLinux", "Rocky", "RedHat"]
+
+    - name: Add Wazuh repository (RHEL 8 and earlier)
+      copy:
+        content: |
+          [wazuh]
+          gpgcheck=1
+          gpgkey=https://packages.wazuh.com/key/GPG-KEY-WAZUH
+          enabled=1
+          name=EL-$releasever - Wazuh
+          baseurl=https://packages.wazuh.com/4.x/yum/
+          protect=1
+        dest: /etc/yum.repos.d/wazuh.repo
+        mode: '0644'
+      when:
+        - ansible_distribution in ["CentOS", "AlmaLinux", "Rocky", "RedHat"]
+        - ansible_distribution_major_version | int <= 8
+
+    - name: Add Wazuh repository (RHEL 9 and later)
+      copy:
+        content: |
+          [wazuh]
+          gpgcheck=1
+          gpgkey=https://packages.wazuh.com/key/GPG-KEY-WAZUH
+          enabled=1
+          name=EL-$releasever - Wazuh
+          baseurl=https://packages.wazuh.com/4.x/yum/
+          priority=1
+        dest: /etc/yum.repos.d/wazuh.repo
+        mode: '0644'
+      when:
+        - ansible_distribution in ["CentOS", "AlmaLinux", "Rocky", "RedHat"]
+        - ansible_distribution_major_version | int >= 9
+
+    - name: Install Wazuh agent (RHEL-based)
+      yum:
+        name: wazuh-agent
+        state: present
+      environment:
+        WAZUH_MANAGER: "10.0.0.200"
+      when: ansible_distribution in ["CentOS", "AlmaLinux", "Rocky", "RedHat"]
+
+    - name: Reload systemd daemon (RHEL-based)
+      systemd:
+        daemon_reload: yes
+      when: ansible_distribution in ["CentOS", "AlmaLinux", "Rocky", "RedHat"]
+
+    - name: Enable and start Wazuh agent (RHEL-based)
+      systemd:
+        name: wazuh-agent
+        enabled: yes
+        state: started
+      when: ansible_distribution in ["CentOS", "AlmaLinux", "Rocky", "RedHat"]
+
+    - name: Disable Wazuh repository to prevent accidental upgrades (RHEL-based)
+      replace:
+        path: /etc/yum.repos.d/wazuh.repo
+        regexp: '^enabled=1'
+        replace: 'enabled=0'
+      when: ansible_distribution in ["CentOS", "AlmaLinux", "Rocky", "RedHat"]
+
+
+
+      ###### Debian/Ubuntu Section ######
+
+    - name: Checking if the server has Ubuntu/Debian distribution
+      debug:
+        msg: "Server is {{ ansible_distribution }} {{ ansible_distribution_version }} (Debian-based)"
+      when: ansible_distribution in ["Debian", "Ubuntu"]
+      ignore_errors: yes
+
+    - name: Install Wazuh prerequisites
+      apt:
+        name:
+          - gnupg
+          - apt-transport-https
+        state: present
+        update_cache: yes
+      when: ansible_distribution in ["Debian", "Ubuntu"]
+
+    - name: Download Wazuh GPG key
+      get_url:
+        url: https://packages.wazuh.com/key/GPG-KEY-WAZUH
+        dest: /tmp/GPG-KEY-WAZUH
+        mode: '0644'
+      when: ansible_distribution in ["Debian", "Ubuntu"]
+
+    - name: Import Wazuh GPG key to keyring
+      shell: |
+        gpg --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg --import /tmp/GPG-KEY-WAZUH
+        chmod 644 /usr/share/keyrings/wazuh.gpg
+      args:
+        creates: /usr/share/keyrings/wazuh.gpg
+      when: ansible_distribution in ["Debian", "Ubuntu"]
+
+    - name: Add Wazuh repository
+      copy:
+        content: "deb [signed-by=/usr/share/keyrings/wazuh.gpg] https://packages.wazuh.com/4.x/apt/ stable main"
+        dest: /etc/apt/sources.list.d/wazuh.list
+        mode: '0644'
+      when: ansible_distribution in ["Debian", "Ubuntu"]
+
+    - name: Update apt cache after adding Wazuh repo
+      apt:
+        update_cache: yes
+      when: ansible_distribution in ["Debian", "Ubuntu"]
